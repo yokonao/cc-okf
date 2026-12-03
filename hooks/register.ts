@@ -156,6 +156,10 @@ export const register: Register = (on, options) => {
         'Search the OKF knowledge bundles by frontmatter: words in title, id, tags, description or type, filtered by type, tags, trust tier, staleness and status. Returns concept ids, flags and absolute paths to Read.',
       inputSchema: SEARCH_SCHEMA,
       isDeferred: true,
+      isReadOnly: true,
+      isConcurrencySafe: true,
+      searchHint: 'knowledge base concepts by type, tags, trust or staleness',
+      title: 'OKF search',
     })
     await $.tool.register({
       name: 'okf_index',
@@ -163,6 +167,10 @@ export const register: Register = (on, options) => {
         "List a directory of an OKF bundle: its index.md, or one synthesized from frontmatter, with flags for concepts that are not human-reviewed, stale or deprecated. With no bundle, lists the bundles.",
       inputSchema: INDEX_SCHEMA,
       isDeferred: true,
+      isReadOnly: true,
+      isConcurrencySafe: true,
+      searchHint: 'list knowledge base bundles and directories',
+      title: 'OKF index',
     })
     await $.command.register({ name: 'okf', description: 'List the OKF bundles cc-okf reads', argumentHint: '[rescan]' })
     return next(e)
