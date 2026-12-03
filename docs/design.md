@@ -19,7 +19,7 @@ cc-okf makes Open Knowledge Format (OKF) bundles behave in Claude Code the way s
 | `prompt.context` | Adds the `okfBundles` block to the first user message. It is recomputed after compaction and `/clear`, and does not touch the system prompt, so the prompt cache shared across sessions stays intact. |
 | `tool.call` on `Read` | Appends a note after a concept's content: trust tier, status, staleness, resolved links, backlinks, and for an Attested Computation the rule to supply only its parameters. The result itself is left as is, so line numbers and `Edit` keep working. |
 | `tool.call` on `Write` / `Edit` | Marks the scan stale when a bundle file changes. |
-| `$.tool.register` | `okf_search` and `okf_index`, deferred behind ToolSearch (see below). |
+| `$.tool.register` | `okf_search` and `okf_index`, deferred behind ToolSearch (see below), read-only and concurrency-safe, with a search hint and a title. |
 | `prompt.submit` | Compares the bundles with what this session was last told and attaches a change note. Rescans at most every 30 seconds unless Claude wrote into a bundle, since a bundle the size of MDN takes about a second to list. |
 | `prompt.mention` | Appends the `Read` note to a concept attached with `@`. |
 | `$.command.register` | `/okf`. |

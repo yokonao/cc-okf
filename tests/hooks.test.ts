@@ -16,6 +16,7 @@ function engine(
   store: Record<string, unknown> | 'refuse' = {},
   sessionId = 's1',
   clock = { now: NOW },
+  registered: Record<string, unknown>[] = [],
 ) {
   const fs = memfs({ files, mtimeMs, links: { [ROOT]: '/data/shop' } })
   mock.env(on, { HOME: '/home/u' })
@@ -31,7 +32,10 @@ function engine(
   on('fs.list', async (_, e) => ({ value: (await fs.list(e.path)).map(entry => ({ ...entry, size: 0 })) }))
   on('fs.read', async (_, e) => ({ value: await fs.read(e.path) }))
   on('fs.stat', async (_, e) => ({ value: { size: 0, isLink: e.path === ROOT, ...(await fs.stat(e.path)) } }))
-  on('tool.register', (_, e) => ({ value: { tool: `mcp__cc-okf__${e.name}` } }))
+  on('tool.register', (_, e) => {
+    registered.push(e)
+    return { value: { tool: `mcp__cc-okf__${e.name}` } }
+  })
   on('command.register', () => ({ value: { command: 'okf' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
@@ -63,6 +67,19 @@ test('a concept attached with @ gets the same note; other files and missing ones
   expect(outside.context).toBeUndefined()
   const missing = await $.prompt.mention({ mention: 'missing.md', path: `${ROOT}/missing.md` })
   expect(missing.context).toBeUndefined()
+})
+
+test('okf_search and okf_index register as deferred, read-only and concurrency-safe', async ($, on) => {
+  const specs: Record<string, unknown>[] = []
+  engine(on, undefined, {}, {}, 's1', { now: NOW }, specs)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: false })
+
+  expect(specs.map(s => s.name)).toEqual(['okf_search', 'okf_index'])
+  for (const spec of specs) {
+    expect(spec).toMatchObject({ isDeferred: true, isReadOnly: true, isConcurrencySafe: true })
+    expect(typeof spec.searchHint).toBe('string')
+    expect(typeof spec.title).toBe('string')
+  }
 })
 
 test('okf_search and okf_index answer from the scanned bundle', async ($, on) => {
