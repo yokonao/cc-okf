@@ -11,6 +11,12 @@
     "claude-code": ">=2.1.333"
   },
   "userConfig": {
+    "tableOfContents": {
+      "type": "boolean",
+      "title": "Table of contents",
+      "description": "Add the OKF table of contents to each conversation. Turn off where Claude Code's guard skips it anyway, or when CLAUDE.md imports it.",
+      "default": true
+    },
     "tocBudgetTokens": {
       "type": "number",
       "title": "Table of contents budget (tokens)",

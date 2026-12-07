@@ -170,6 +170,12 @@ test('the bundlesDir option moves where bundles are read, ~ meaning home', { opt
   expect(String(listed.result)).toContain('- shop: 6 concepts')
 })
 
+test('tableOfContents false leaves the context untouched', { options: { tableOfContents: false } }, async ($, on) => {
+  home(on, { OKF_DIR: '~/.okf' })
+  const result = await $.prompt.context({ blocks: [{ name: 'currentDate', text: 'today' }] })
+  expect(result.blocks.map(b => b.name)).toEqual(['currentDate'])
+})
+
 test('OKF_DIR applies when the option is empty', async ($, on) => {
   home(on, { OKF_DIR: '~/.okf' })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: false })
