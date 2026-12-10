@@ -148,6 +148,7 @@ const INDEX_SCHEMA = {
 export const register: Register = (on, options) => {
   const budget = typeof options.tocBudgetTokens === 'number' ? options.tocBudgetTokens : 4000
   bundlesDir = typeof options.bundlesDir === 'string' ? options.bundlesDir.trim() : ''
+  const tableOfContents = options.tableOfContents !== false
 
   on('session.start', async ($, e, next) => {
     await $.tool.register({
@@ -176,15 +177,17 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  on('prompt.context', async ($, e, next) => {
-    const result = await next(e)
-    const { okfDir: dir, bundles, rootIndexes } = await scan($)
-    if (bundles.length === 0) return result
-    // A resumed conversation still holds the table of contents it was first sent, so keep that baseline.
-    if ((await readTold($)) === undefined) await writeTold($, bundles)
-    const text = renderToc(bundles, rootIndexes, dir, budget * CHARS_PER_TOKEN, await $.clock.now())
-    return { ...result, blocks: [...result.blocks.filter(b => b.name !== CONTEXT_BLOCK), { name: CONTEXT_BLOCK, text }] }
-  }).catch(($, e, next) => next(e))
+  // Not registering the hook also silences Claude Code's skip notice where a guard bypasses it.
+  if (tableOfContents)
+    on('prompt.context', async ($, e, next) => {
+      const result = await next(e)
+      const { okfDir: dir, bundles, rootIndexes } = await scan($)
+      if (bundles.length === 0) return result
+      // A resumed conversation still holds the table of contents it was first sent, so keep that baseline.
+      if ((await readTold($)) === undefined) await writeTold($, bundles)
+      const text = renderToc(bundles, rootIndexes, dir, budget * CHARS_PER_TOKEN, await $.clock.now())
+      return { ...result, blocks: [...result.blocks.filter(b => b.name !== CONTEXT_BLOCK), { name: CONTEXT_BLOCK, text }] }
+    }).catch(($, e, next) => next(e))
 
   on('prompt.submit', async ($, e, next) => {
     if (e.command !== undefined || e.isMeta === true) return next(e)

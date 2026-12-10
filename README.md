@@ -75,6 +75,7 @@ bun scripts/inspect.ts ~/.claude/okf 4000 > ~/.claude/okf-toc.md
 - The file holds the same preamble and per-bundle sections as the hook. Its lines about `Read` notes and the MCP tools stay true while the plugin is installed.
 - It goes stale. Run the command again after adding or editing concepts; trust and staleness counts are as of the last run.
 - A bundle with a hand-written root `index.md` can be imported directly instead (`@~/.claude/okf/<name>/index.md`). That drops the preamble and the token budget, so it suits small bundles.
+- Set the `tableOfContents` option to `false` to stop registering the hook, which also stops the skip notice.
 
 This is a fallback, not an equivalent. Against a four-line `CLAUDE.md`, the file took 0.7 fewer turns but cost $0.03 more per one-shot session. Over a 16-request session it cost about $0.30 more and followed 39/40 changed facts against 20/40 ([docs/evaluation.md](docs/evaluation.md)). Whether it matches the hook is not measured.
 
@@ -82,6 +83,7 @@ This is a fallback, not an equivalent. Against a four-line `CLAUDE.md`, the file
 
 | Option | Default | Meaning |
 | --- | --- | --- |
+| `tableOfContents` | true | Add the table of contents to each conversation. `false` leaves the hook unregistered. |
 | `tocBudgetTokens` | 4000 | Upper bound for the table of contents across all bundles. |
 | `bundlesDir` | empty | The bundles directory. Empty falls back to `$OKF_DIR`, `$CLAUDE_CONFIG_DIR/okf`, then `~/.claude/okf`. |
 
