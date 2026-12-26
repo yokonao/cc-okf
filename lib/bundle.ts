@@ -37,9 +37,12 @@ export type Concept = {
   parameters: Parameter[]
   /** Path-valued frontmatter fields by name, for Attested Computations. */
   pathFields: Record<string, string>
-  /** Link targets as written: body links first, then path-valued frontmatter. */
-  refs: string[]
+  /** Body links first, then path-valued frontmatter. */
+  refs: Ref[]
 }
+
+/** A link target or path field value as written. */
+export type Ref = { raw: string; isPathField: boolean }
 
 export type ResolvedLink = { raw: string; rel?: string; exists: boolean }
 
@@ -178,7 +181,7 @@ export async function scanBundle(
   if (rootIndex !== undefined) {
     try {
       const version = parseFrontmatter(await fs.read(rootIndex)).data.okf_version
-      if (version != null) bundle.okfVersion = String(version)
+      if (version != null && version !== '') bundle.okfVersion = String(version)
     } catch (error) {
       skip('index.md', error)
     }
@@ -240,38 +243,48 @@ export function parseConcept(id: string, path: string, mtimeMs: number, text: st
     runtime: str(data.runtime),
     parameters: toParameters(data.parameters),
     pathFields,
-    refs: unique([...bodyLinks(body), ...sourceRefs, ...Object.values(pathFields)]),
+    refs: [
+      ...unique(bodyLinks(body)).map(raw => ({ raw, isPathField: false })),
+      ...unique([...sourceRefs, ...Object.values(pathFields)]).map(raw => ({ raw, isPathField: true })),
+    ],
   }
   return { concept }
 }
 
-/** A path within the bundle for `target` as written in the concept `fromId`, or undefined when external. */
-export function resolveRef(bundle: Bundle, fromId: string, target: string): { rel?: string; exists: boolean } {
-  const clean = cleanTarget(target)
+/** OKF §6: where `ref`, written in the concept `fromId`, points within the bundle; no `rel` when it is external. */
+export function resolveRef(bundle: Bundle, fromId: string, ref: Ref): { rel?: string; exists: boolean } {
+  const clean = cleanTarget(ref.raw)
   if (clean === undefined) return { exists: false }
   const exists = (rel: string) => bundle.files.has(rel) || bundle.dirs.has(rel)
+  const isInside = (rel: string) => rel !== '..' && !rel.startsWith('../')
 
   if (clean.startsWith('/')) {
     const rel = normalize(clean).slice(1)
     return { rel, exists: exists(rel) }
   }
-  // OKF §6 says relative to the concept, yet producers often write paths from the bundle root.
-  const fromDir = normalize(join(dirname(fromId), clean))
-  if (exists(fromDir)) return { rel: fromDir, exists: true }
-  const fromRoot = normalize(clean)
-  if (!fromRoot.startsWith('..') && exists(fromRoot)) return { rel: fromRoot, exists: true }
-  return fromDir.startsWith('..') ? { exists: false } : { rel: fromDir, exists: false }
+  const rel = normalize(join(dirname(fromId), clean))
+  if (isInside(rel) && exists(rel)) return { rel, exists: true }
+  if (ref.isPathField && allowsRootFallback(bundle.okfVersion)) {
+    const fromRoot = normalize(clean)
+    if (isInside(fromRoot) && exists(fromRoot)) return { rel: fromRoot, exists: true }
+  }
+  return isInside(rel) ? { rel, exists: false } : { exists: false }
+}
+
+/** OKF §12.1: v0.2 examples wrote path fields from the bundle root, so bundles up to 0.2 or of no version may. */
+function allowsRootFallback(okfVersion: string | undefined): boolean {
+  if (okfVersion === undefined) return true
+  const m = /^0\.(\d+)$/.exec(okfVersion.trim())
+  return m !== null && Number(m[1]) <= 2
 }
 
 export function resolveLinks(bundle: Bundle, concept: Concept): ResolvedLink[] {
-  return concept.refs.flatMap(raw => {
-    if (isExternal(raw)) return []
-    return [{ raw, ...resolveRef(bundle, concept.id, raw) }]
-  })
+  const links = concept.refs.flatMap(ref => (isExternal(ref.raw) ? [] : [{ raw: ref.raw, ...resolveRef(bundle, concept.id, ref) }]))
+  return links.filter((link, i) => links.findIndex(l => l.raw === link.raw && l.rel === link.rel) === i)
 }
 
 /** `target` as a path without its fragment and query, or undefined when external, empty or malformed. */
-export function cleanTarget(target: string): string | undefined {
+function cleanTarget(target: string): string | undefined {
   if (isExternal(target)) return undefined
   const clean = decodeTarget(target.split('#')[0]?.split('?')[0] ?? '')
   return clean === '' ? undefined : clean
@@ -286,7 +299,7 @@ function decodeTarget(target: string): string | undefined {
   }
 }
 
-export function isExternal(target: string): boolean {
+function isExternal(target: string): boolean {
   return /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('//') || target.startsWith('#')
 }
 

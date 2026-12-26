@@ -35,9 +35,11 @@ cc-okf makes Open Knowledge Format (OKF) bundles behave in Claude Code the way s
 
 **Tools are deferred behind ToolSearch.** Listing them in the prompt changed the tool list and missed the prompt cache shared across sessions; deferred, the per-session cost fell below the baseline in evaluation.
 
-**Links resolve from the concept, then from the bundle root.** OKF §6 says relative links are relative to the concept, but producers, Google's samples included, often write paths from the bundle root. cc-okf takes whichever exists.
+**Links resolve from the file that contains them.** A leading `/` means the bundle root (OKF §6). Path fields in bundles that declare v0.2 or earlier, or no version, fall back to the bundle root, since the v0.2 samples wrote them that way (§12.1).
 
-**Links into sibling bundles are an extension.** OKF v0.2 resolves links only within a bundle. A relative link leaving the bundle by one level, `../<name>/<rest>`, resolves into the bundle `<name>` in the same bundles directory, by the same rule as okf-view. It stays within the spec, since to other consumers it is a broken link they must tolerate, and it is kept to `lib/sibling.ts` and two callers so it can go once OKF defines links across bundles. Trust does not travel along these links: the target's note carries its own tier.
+**Links out of a bundle are external.** Versions 0.3.0 to 0.5.0 resolved `../<name>/<rest>` into the sibling bundle `<name>`. OKF v0.3 forbids reading such a value from the local file system (§6), so that extension is gone. A concept can still name another bundle's concept in prose.
+
+**Links to files outside the bundle are followed.** OKF §3.2 says not to follow symbolic links out of the bundle root, and cc-okf follows that for directories. It still reads a file linked in from elsewhere, because dotfile managers install bundles as one link per file.
 
 **One language, no CLI.** The plugin is a TypeScript hooks module alone, so installing it is one `/plugin install` line. A hooks module imports only files inside the plugin, so js-yaml 4.1.0 is vendored; it parses with the core schema so timestamps stay strings.
 
