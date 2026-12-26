@@ -1,4 +1,4 @@
-import { type Bundle, type Concept, resolveLinks, resolveRef } from './bundle'
+import { type Bundle, type Concept, replacement, resolveLinks, resolveRef } from './bundle'
 import { parseFrontmatter } from './frontmatter'
 import { join } from './paths'
 import type { SearchHit } from './search'
@@ -14,6 +14,11 @@ function flags(concept: Concept, now: number): string[] {
   const fresh = freshness(concept.staleAfter, now)
   if (fresh !== 'fresh') out.push(fresh === 'stale' ? 'stale' : 'malformed stale_after')
   return out
+}
+
+/** A bundle's title and description on one line, or '' when it has neither. */
+function about(bundle: Bundle): string {
+  return [bundle.title, bundle.description].filter(Boolean).join(': ')
 }
 
 export function summary(bundle: Bundle, now: number): string {
@@ -57,7 +62,7 @@ export function renderToc(
 ): string {
   const preamble = PREAMBLE(okfDir)
   let left = budgetChars - preamble.length
-  const headers = bundles.map(b => `\n\n## ${b.name}\nPath: ${b.root} · ${summary(b, now)}`)
+  const headers = bundles.map(b => `\n\n## ${b.name}\nPath: ${b.root} · ${summary(b, now)}${about(b) && `\n${about(b)}`}`)
   const headersLength = headers.reduce((n, h) => n + h.length, 0)
 
   if (headersLength > left) {
@@ -148,6 +153,7 @@ export function renderBundles(bundles: readonly Bundle[], okfDir: string, now: n
     `OKF bundles in ${okfDir}:`,
     ...bundles.flatMap(b => [
       `- ${b.name}: ${summary(b, now)} — ${b.root}`,
+      ...(about(b) ? [`  ${about(b)}`] : []),
       ...b.skipped.map(s => `  - skipped ${s.rel}: ${s.reason}`),
     ]),
   ].join('\n')
@@ -156,9 +162,16 @@ export function renderBundles(bundles: readonly Bundle[], okfDir: string, now: n
 export function renderSearch(hits: readonly SearchHit[], now: number): string {
   if (hits.length === 0) return 'No matching concepts.'
   return hits
-    .map(({ bundle, concept: c }) => {
+    .map(({ bundle, concept: c, replaces }) => {
       const desc = c.description === undefined ? '' : ` — ${c.description}`
-      return `- ${bundle.name}:${c.id} [${[c.type, ...flags(c, now)].join(' · ')}] ${c.title}${desc}\n  ${c.path}`
+      const next = replacement(bundle, c)
+      const relation =
+        replaces !== undefined
+          ? `\n  replaces the deprecated ${bundle.name}:${replaces.id}`
+          : next !== undefined
+            ? `\n  superseded by ${bundle.name}:${next.id}`
+            : ''
+      return `- ${bundle.name}:${c.id} [${[c.type, ...flags(c, now)].join(' · ')}] ${c.title}${desc}\n  ${c.path}${relation}`
     })
     .join('\n')
 }
@@ -185,7 +198,11 @@ export function renderConceptNote(bundle: Bundle, concept: Concept, now: number)
   } else if (concept.staleAfter !== undefined) {
     lines.push(`Fresh until ${concept.staleAfter}.`)
   }
-  if (concept.status === 'deprecated') lines.push('Deprecated: kept for history and links; do not present it as current.')
+  if (concept.status === 'deprecated') {
+    lines.push('Deprecated: kept for history and links; do not present it as current.')
+    const next = replacement(bundle, concept)
+    if (next !== undefined) lines.push(`Superseded by ${bundle.name}:${next.id} [${flags(next, now).join(' · ')}]: ${next.path}`)
+  }
   if (concept.status === 'draft') lines.push('Draft: not yet reviewed and possibly incomplete.')
   if (!STATUSES.includes(concept.status)) lines.push(`Unknown status "${concept.status}": do not present it as current.`)
 
@@ -197,7 +214,7 @@ export function renderConceptNote(bundle: Bundle, concept: Concept, now: number)
       `Attested Computation${concept.runtime === undefined ? '' : ` (runtime ${concept.runtime})`}: supply values only for the declared parameters (${params || 'none'}); never write or alter the computation.`,
     )
     for (const [field, raw] of Object.entries(concept.pathFields)) {
-      if (field === 'resource') continue
+      if (field === 'resource' || field === 'superseded_by') continue
       const { rel } = resolveRef(bundle, concept.id, { raw, isPathField: true })
       if (rel !== undefined) lines.push(`${field}: ${join(bundle.root, rel)}`)
     }

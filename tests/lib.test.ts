@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing'
-import { discoverBundles, parseConcept, resolveLinks, scanBundle } from '../lib/bundle'
+import { discoverBundles, parseConcept, replacement, resolveLinks, scanBundle } from '../lib/bundle'
 import { parseFrontmatter } from '../lib/frontmatter'
 import { normalize, relativeTo } from '../lib/paths'
-import { renderConceptNote, renderDirectory, renderToc, synthesizeIndex } from '../lib/render'
+import { renderConceptNote, renderBundles, renderDirectory, renderSearch, renderToc, synthesizeIndex } from '../lib/render'
 import { search } from '../lib/search'
 import { currentEvents, freshness, parseTimestamp, trustTier, verifications } from '../lib/trust'
 import { NOW, memfs, shopTree } from './memfs'
@@ -215,6 +215,31 @@ describe('search', () => {
     expect(synthesizeIndex(b, '', NOW)).toContain('[Note · unverified · unknown status "archived"]')
     expect(renderToc([b], new Map(), '/okf', 100_000, NOW)).toContain('1 malformed stale_after, 1 draft, 1 unknown status')
   })
+  test('a deprecated match gives its replacement', async () => {
+    const dep = (to: string, title = 'x') => `---\ntype: Metric\ntitle: ${title}\nstatus: deprecated\nsuperseded_by: ${to}\n---\n`
+    const files = {
+      [`${ROOT}/m/oldest.md`]: dep('old.md', 'ancient'),
+      [`${ROOT}/m/old.md`]: dep('/m/new.md'),
+      [`${ROOT}/m/new.md`]: '---\ntype: Metric\n---\n',
+      [`${ROOT}/m/loop.md`]: dep('loop2.md'),
+      [`${ROOT}/m/loop2.md`]: dep('loop.md'),
+      [`${ROOT}/m/lost.md`]: dep('/gone.md'),
+      [`${ROOT}/m/live.md`]: '---\ntype: Metric\nsuperseded_by: new.md\n---\n',
+    }
+    const b = await scanBundle(memfs({ files }), 'shop', ROOT, new Map())
+    const to = (id: string) => replacement(b, b.concepts.get(id)!)?.id
+    expect(['m/oldest', 'm/old', 'm/new', 'm/loop', 'm/lost', 'm/live'].map(to)).toEqual(['m/new', 'm/new', undefined, undefined, undefined, undefined])
+
+    const found = search([b], { query: 'ancient' }, NOW)
+    expect(found.map(h => [h.concept.id, h.replaces?.id])).toEqual([['m/new', 'm/oldest']])
+    expect(renderSearch(found, NOW)).toContain(`${ROOT}/m/new.md\n  replaces the deprecated shop:m/oldest`)
+    expect(search([b], { query: 'ancient', minTrust: 'human-reviewed' }, NOW)).toEqual([])
+    expect(search([b], {}, NOW).map(h => h.concept.id)).toEqual(['m/live', 'm/new'])
+    const all = search([b], { query: 'ancient', includeDeprecated: true }, NOW)
+    expect(renderSearch(all, NOW)).toContain('superseded by shop:m/new')
+    expect(renderConceptNote(b, b.concepts.get('m/oldest')!, NOW)).toContain(`Superseded by shop:m/new [unverified]: ${ROOT}/m/new.md`)
+    expect(b.backlinks.get('m/new')).toEqual(['m/live', 'm/old'])
+  })
   test('filters by type, tags, trust and staleness', async () => {
     const b = await shop()
     expect(search([b], { type: 'metric' }, NOW).map(h => h.concept.id)).toEqual(['metrics/revenue'])
@@ -264,6 +289,13 @@ describe('render', () => {
     const small = renderToc([b], new Map([['shop', undefined]]), '/okf', 1200, NOW)
     expect(small.length).toBeLessThanOrEqual(1200)
     expect(small).toContain('truncated; call mcp__cc-okf__okf_index')
+  })
+
+  test('the root index.md title and description head the bundle', async () => {
+    const index = '---\nokf_version: "0.3"\ntitle: Acme\ndescription: >-\n  Use it for\n  sales.\n---\n# Areas\n'
+    const b = await scanBundle(memfs({ files: { [`${ROOT}/index.md`]: index } }), 'shop', ROOT, new Map())
+    expect(renderToc([b], new Map([['shop', '# Areas']]), '/okf', 100_000, NOW)).toContain('· OKF 0.3\nAcme: Use it for sales.\n\n# Areas')
+    expect(renderBundles([b], '/okf', NOW)).toContain(`${ROOT}\n  Acme: Use it for sales.`)
   })
 
   test('a synthesized index flags what is not plainly trusted', async () => {
