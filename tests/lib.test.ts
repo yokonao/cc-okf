@@ -129,7 +129,7 @@ describe('scan', () => {
     for (const v of ['okf_version: "0.3"', 'okf_version: "0.10"', 'okf_version: "1.0"', 'okf_version: next']) expect(await at(v)).toEqual(strict)
   })
 
-  test('a link leaving the bundle is external, even into a sibling bundle', async () => {
+  test('a link leaving the bundle is external to it', async () => {
     const files = { '/okf/dev/a.md': '---\ntype: X\n---\n[s](../shop/b.md)\n', '/okf/shop/b.md': '---\ntype: X\n---\n' }
     const b = await scanBundle(memfs({ files }), 'dev', '/okf/dev', new Map())
     expect(resolveLinks(b, b.concepts.get('a')!)).toEqual([{ raw: '../shop/b.md', exists: false }])

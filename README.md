@@ -46,6 +46,12 @@ A bundle added during a session shows up in tools and `/okf` at once, and in the
 
 The table of contents shows each bundle's root `index.md`, so that file decides when Claude thinks to look. Its `description` should say in one sentence when to use the bundle. Write the body to say which questions the bundle answers, close to leaf level, rather than only listing subdirectories.
 
+### Links into sibling bundles
+
+A relative link that leaves its bundle by one level, such as `../kakeibo/accounts/index.md`, resolves into the bundle named `kakeibo` in the same bundles directory: the note on a read gives its path, and the target lists the concept among the concepts referencing it.
+
+This is an extension, and a deliberate deviation from OKF v0.3. The spec calls such a link external and has consumers not read it from the local file system (§6), but defines no other way to link across bundles. cc-okf only resolves it into bundles it already loads. The extension lives in `lib/sibling.ts` and goes away once OKF defines links across bundles.
+
 ## Managed machines and Team/Enterprise plans
 
 On a machine with managed settings or a `managed-mcp.json`, or on a Team or Enterprise plan, Claude Code seats its built-in guard `cc-plugin-sec-default` first. The guard sends `prompt.context` on past user-installed plugins, so the table of contents never reaches the session. `--settings`, `enabledPlugins` and `--plugin-dir` cannot change this; only managed settings can.
