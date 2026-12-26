@@ -100,7 +100,7 @@ describe('scan', () => {
     }
   })
 
-  test('links resolve from the concept, then from the bundle root; fences are skipped', async () => {
+  test('links resolve from the concept, v0.2 path fields also from the bundle root; fences are skipped', async () => {
     const b = await shop()
     const links = resolveLinks(b, b.concepts.get('metrics/revenue')!)
     expect(links).toEqual([
@@ -110,6 +110,30 @@ describe('scan', () => {
       { raw: 'policies/recognition.md', rel: 'policies/recognition.md', exists: true },
     ])
     expect(b.backlinks.get('metrics/revenue')).toEqual(['policies/recognition'])
+  })
+
+  test('the bundle-root fallback covers only path fields, and only up to v0.2', async () => {
+    const at = async (version: string) => {
+      const files = {
+        [`${ROOT}/index.md`]: `---\n${version}\n---\n`,
+        [`${ROOT}/a/x.md`]: '---\ntype: X\nresource: b/field.md\n---\n[l](b/link.md) [up](../b/link.md)\n',
+        [`${ROOT}/b/field.md`]: '---\ntype: X\n---\n',
+        [`${ROOT}/b/link.md`]: '---\ntype: X\n---\n',
+      }
+      const b = await scanBundle(memfs({ files }), 'shop', ROOT, new Map())
+      return resolveLinks(b, b.concepts.get('a/x')!).map(l => l.rel)
+    }
+    const old = ['a/b/link.md', 'b/link.md', 'b/field.md']
+    const strict = ['a/b/link.md', 'b/link.md', 'a/b/field.md']
+    for (const v of ['title: none', 'okf_version: ""', 'okf_version: "0.1"', 'okf_version: 0.2']) expect(await at(v)).toEqual(old)
+    for (const v of ['okf_version: "0.3"', 'okf_version: "0.10"', 'okf_version: "1.0"', 'okf_version: next']) expect(await at(v)).toEqual(strict)
+  })
+
+  test('a link leaving the bundle is external, even into a sibling bundle', async () => {
+    const files = { '/okf/dev/a.md': '---\ntype: X\n---\n[s](../shop/b.md)\n', '/okf/shop/b.md': '---\ntype: X\n---\n' }
+    const b = await scanBundle(memfs({ files }), 'dev', '/okf/dev', new Map())
+    expect(resolveLinks(b, b.concepts.get('a')!)).toEqual([{ raw: '../shop/b.md', exists: false }])
+    expect(renderConceptNote(b, b.concepts.get('a')!, NOW)).toMatch(/- \.\.\/shop\/b\.md → \(outside the bundle\)$/m)
   })
 
   test('unchanged files come from the cache', async () => {
@@ -257,7 +281,7 @@ describe('render', () => {
     const text = '---\ntype: X\ntags: a, b\nsources: { resource: /p.md }\nparameters: { name: year, type: integer }\n---\n'
     expect(parseConcept('c', '/r/c.md', 1, text).concept).toMatchObject({
       tags: ['a, b'],
-      refs: ['/p.md'],
+      refs: [{ raw: '/p.md', isPathField: true }],
       parameters: [{ name: 'year', type: 'integer', required: false }],
     })
   })
