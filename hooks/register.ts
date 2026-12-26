@@ -130,7 +130,7 @@ const SEARCH_SCHEMA = {
     tags: { type: 'array', items: { type: 'string' }, description: 'Tags the concept must all carry.' },
     min_trust: { type: 'string', enum: TRUST_TIERS, description: 'Lowest trust tier to include.' },
     include_stale: { type: 'boolean', description: 'Include concepts past stale_after, or whose stale_after is malformed (default true).' },
-    include_deprecated: { type: 'boolean', description: 'Include deprecated concepts and those of unknown status (default false).' },
+    include_deprecated: { type: 'boolean', description: 'Include deprecated concepts and those of unknown status (default false: a deprecated match gives its replacement, if any).' },
     limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Maximum results (default 20).' },
   },
 }

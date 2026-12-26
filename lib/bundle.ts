@@ -35,7 +35,7 @@ export type Concept = {
   generated?: { by: string; at?: string }
   runtime?: string
   parameters: Parameter[]
-  /** Path-valued frontmatter fields by name, for Attested Computations. */
+  /** Path-valued frontmatter fields by name. */
   pathFields: Record<string, string>
   /** Body links first, then path-valued frontmatter. */
   refs: Ref[]
@@ -51,6 +51,9 @@ export type Bundle = {
   root: string
   realRoot: string
   okfVersion?: string
+  /** OKF §8.1, from the root index.md; `description` says when to use the bundle. */
+  title?: string
+  description?: string
   /** OKF §3.2: the `.md` files with a `type`, reserved names aside. */
   concepts: Map<string, Concept>
   /** Every file's path within the bundle, concept or not. */
@@ -180,8 +183,10 @@ export async function scanBundle(
   const rootIndex = bundle.indexes.get('')
   if (rootIndex !== undefined) {
     try {
-      const version = parseFrontmatter(await fs.read(rootIndex)).data.okf_version
+      const { okf_version: version, title, description } = parseFrontmatter(await fs.read(rootIndex)).data
       if (version != null && version !== '') bundle.okfVersion = String(version)
+      if (typeof title === 'string') bundle.title = oneLine(title)
+      if (typeof description === 'string') bundle.description = oneLine(description)
     } catch (error) {
       skip('index.md', error)
     }
@@ -200,7 +205,7 @@ export async function scanBundle(
   return bundle
 }
 
-const PATH_FIELDS = ['resource', 'computation', 'executor.resource', 'attester.resource'] as const
+const PATH_FIELDS = ['resource', 'computation', 'executor.resource', 'attester.resource', 'superseded_by'] as const
 
 export function parseConcept(id: string, path: string, mtimeMs: number, text: string): Parsed {
   const { data, body, problem } = parseFrontmatter(text)
@@ -278,6 +283,21 @@ function allowsRootFallback(okfVersion: string | undefined): boolean {
   return m !== null && Number(m[1]) <= 2
 }
 
+/** OKF §5.4: the concept that replaces a deprecated one, following a chain of `superseded_by` to its end. */
+export function replacement(bundle: Bundle, concept: Concept): Concept | undefined {
+  const seen = new Set([concept.id])
+  let at = concept
+  while (at.status === 'deprecated' && at.pathFields.superseded_by !== undefined) {
+    const { rel } = resolveRef(bundle, at.id, { raw: at.pathFields.superseded_by, isPathField: true })
+    const next = rel?.endsWith('.md') ? bundle.concepts.get(rel.slice(0, -'.md'.length)) : undefined
+    if (next === undefined) break
+    if (seen.has(next.id)) return undefined
+    seen.add(next.id)
+    at = next
+  }
+  return at === concept ? undefined : at
+}
+
 export function resolveLinks(bundle: Bundle, concept: Concept): ResolvedLink[] {
   const links = concept.refs.flatMap(ref => (isExternal(ref.raw) ? [] : [{ raw: ref.raw, ...resolveRef(bundle, concept.id, ref) }]))
   return links.filter((link, i) => links.findIndex(l => l.raw === link.raw && l.rel === link.rel) === i)
@@ -335,6 +355,10 @@ function toParameters(value: unknown): Parameter[] {
 function toList(value: unknown): unknown[] {
   if (Array.isArray(value)) return value
   return value == null ? [] : [value]
+}
+
+function oneLine(text: string): string | undefined {
+  return text.replace(/\s+/g, ' ').trim() || undefined
 }
 
 function unique(items: string[]): string[] {

@@ -1,14 +1,14 @@
 # cc-okf
 
-A [Claude Code](https://claude.com/claude-code) plugin that gives [Open Knowledge Format (OKF)](https://github.com/GoogleCloudPlatform/open-knowledge-format) bundles the treatment Claude Code gives skills and memory. Put a bundle in `~/.claude/okf/`, and every conversation, subagents included, knows what it holds and how far to trust each concept.
+A [Claude Code](https://claude.com/claude-code) plugin that gives [Open Knowledge Format (OKF)](https://github.com/open-knowledge-format/open-knowledge-format) bundles the treatment Claude Code gives skills and memory. It follows OKF v0.3 and still reads v0.2 bundles. Put a bundle in `~/.claude/okf/`, and every conversation, subagents included, knows what it holds and how far to trust each concept.
 
 It reads bundles and never writes them.
 
 ## What it does
 
-- **Table of contents in context.** Each conversation's first message carries an `okfBundles` block: every bundle's path, concept counts by trust tier, stale and deprecated counts, and its root `index.md` (synthesized from frontmatter when missing). The block is rebuilt after compaction and capped by a token budget.
-- **Annotated reads.** When Claude reads a concept with `Read`, a note follows the result: its trust tier (OKF §5.3, which counts only reviews made since the content last changed), status, staleness against `stale_after`, every link resolved to an absolute path, and the concepts that link to it. Links starting with `/` are bundle-relative in OKF, so this is what keeps Claude from looking for them at the filesystem root. An Attested Computation's note says to supply only its declared parameters.
-- **Frontmatter search.** `okf_search` filters concepts by words, `type`, `tags`, minimum trust tier, staleness and status. `okf_index` lists a directory with flags. Full-text search stays with Grep.
+- **Table of contents in context.** Each conversation's first message carries an `okfBundles` block: every bundle's path, concept counts by trust tier, stale and deprecated counts, the `title` and `description` of its root `index.md`, and that file's body (synthesized from frontmatter when missing). The block is rebuilt after compaction and capped by a token budget.
+- **Annotated reads.** When Claude reads a concept with `Read`, a note follows the result: its trust tier (OKF §5.3, which counts only reviews made since the content last changed), status, staleness against `stale_after`, the replacement of a deprecated concept, every link resolved to an absolute path, and the concepts that link to it. Links starting with `/` are bundle-relative in OKF, so this is what keeps Claude from looking for them at the filesystem root. An Attested Computation's note says to supply only its declared parameters.
+- **Frontmatter search.** `okf_search` filters concepts by words, `type`, `tags`, minimum trust tier, staleness and status. A deprecated match gives the concept that replaces it. `okf_index` lists a directory with flags. Full-text search stays with Grep.
 - **Mentions.** A concept attached with `@` gets the same note as a `Read`.
 - **Change notes.** When a bundle changes between prompts (a concept added, removed or edited, a `log.md` updated), the next prompt carries a note listing what changed and the newest `log.md` entry, so Claude knows what it read earlier may be outdated.
 - **`/okf`** lists the bundles; `/okf rescan` reads them again.
@@ -37,14 +37,14 @@ Requires Claude Code 2.1.333 or later, which `engines` in plugin.json enforces; 
 A bundle is any directory, or link to one, directly under the bundles directory, `~/.claude/okf/` by default. Its directory name is the bundle's name. To keep bundles elsewhere, set the `bundlesDir` option or the `OKF_DIR` environment variable (for example in the `env` block of `~/.claude/settings.json`); without either, `$CLAUDE_CONFIG_DIR/okf/` is used when that is set. A leading `~` means your home directory. Inside a bundle, a link to a directory is followed only when it stays within the bundle; the scan skips any other and lists it in `/okf`.
 
 ```sh
-git clone https://github.com/GoogleCloudPlatform/open-knowledge-format /tmp/okf
+git clone https://github.com/open-knowledge-format/open-knowledge-format /tmp/okf
 mkdir -p ~/.claude/okf
 cp -R /tmp/okf/bundles/acme_retail ~/.claude/okf/
 ```
 
 A bundle added during a session shows up in tools and `/okf` at once, and in the table of contents from the next conversation.
 
-The table of contents shows each bundle's root `index.md`, so that file decides when Claude thinks to look. Write it to say which questions the bundle answers, close to leaf level, rather than only listing subdirectories.
+The table of contents shows each bundle's root `index.md`, so that file decides when Claude thinks to look. Its `description` should say in one sentence when to use the bundle. Write the body to say which questions the bundle answers, close to leaf level, rather than only listing subdirectories.
 
 ## Managed machines and Team/Enterprise plans
 
