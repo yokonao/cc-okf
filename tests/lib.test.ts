@@ -4,7 +4,7 @@ import { parseFrontmatter } from '../lib/frontmatter'
 import { normalize, relativeTo } from '../lib/paths'
 import { renderConceptNote, renderDirectory, renderToc, synthesizeIndex } from '../lib/render'
 import { search } from '../lib/search'
-import { isStale, trustTier, verifications } from '../lib/trust'
+import { currentEvents, isStale, parseTimestamp, trustTier, verifications } from '../lib/trust'
 import { NOW, memfs, shopTree } from './memfs'
 
 const ROOT = '/home/u/.claude/okf/shop'
@@ -37,8 +37,30 @@ describe('frontmatter', () => {
 describe('trust', () => {
   test('tiers follow OKF §5.3, a bare mapping counts as a list', () => {
     expect(trustTier(verifications(undefined))).toBe('unverified')
-    expect(trustTier(verifications({ by: 'process:n' }))).toBe('machine-confirmed')
-    expect(trustTier(verifications([{ by: 'process:n' }, { by: 'human:a' }]))).toBe('human-reviewed')
+    const at = '2026-07-01'
+    expect(trustTier(verifications({ by: 'process:n', at }))).toBe('machine-confirmed')
+    expect(trustTier(verifications([{ by: 'process:n', at }, { by: 'human:a', at }]))).toBe('human-reviewed')
+  })
+  test('an event without `by` or `at` is ignored', () => {
+    expect(verifications([{ by: 'human:a' }, { at: '2026-07-01' }, { by: 'human:a', at: '' }, 'human:a'])).toEqual([])
+  })
+  test('only events at or after generated.at are current', () => {
+    const human = { by: 'human:a', at: '2026-07-01T09:00:00+09:00' }
+    const nightly = { by: 'process:n', at: '2026-07-02T00:00:00Z' }
+    const events = [human, nightly]
+    expect(currentEvents(events, undefined)).toEqual(events)
+    expect(currentEvents(events, { by: 'x/1', at: '2026-07-01T00:00:00Z' })).toEqual(events)
+    expect(currentEvents(events, { by: 'x/1', at: '2026-07-01T00:00:01Z' })).toEqual([nightly])
+    expect(currentEvents(events, { by: 'x/1' })).toEqual([])
+    expect(currentEvents(events, { by: 'x/1', at: 'yesterday' })).toEqual([])
+    expect(currentEvents([{ by: 'human:a', at: 'today' }], { by: 'x/1', at: '2026-07-01' })).toEqual([])
+  })
+  test('timestamps are RFC 3339 date-times with an offset, or UTC dates', () => {
+    expect(parseTimestamp('2026-07-01')).toBe(Date.parse('2026-07-01T00:00:00Z'))
+    expect(parseTimestamp('2026-07-01T09:00:00.5+09:00')).toBe(Date.parse('2026-07-01T00:00:00.5Z'))
+    for (const bad of ['2026-07-01T09:00:00', '2026-07-01T09:00Z', '2026-02-30', '2026-13-01', '2026', 'July 1, 2026', '', 2026, undefined]) {
+      expect(parseTimestamp(bad)).toBeUndefined()
+    }
   })
   test('stale once now reaches stale_after', () => {
     expect(isStale('2026-10-31T00:00:00Z', NOW)).toBe(true)
@@ -155,6 +177,18 @@ describe('render', () => {
     expect(note).toContain(`- /tables/orders.md → ${ROOT}/tables/orders.md`)
     expect(note).toContain(`- /nowhere.md → ${ROOT}/nowhere.md (not in the bundle)`)
     expect(note).toContain('Referenced by: policies/recognition')
+  })
+
+  test('a review older than the content is shown but gives no trust', async () => {
+    const text = (at: string) =>
+      `---\ntype: Note\ngenerated: { by: x/1, at: 2026-07-02T00:00:00Z }\nverified: { by: human:ana, at: ${at} }\n---\n`
+    const files = { [`${ROOT}/old.md`]: text('2026-07-01T00:00:00Z'), [`${ROOT}/new.md`]: text('2026-07-03T00:00:00Z') }
+    const b = await scanBundle(memfs({ files }), 'shop', ROOT, new Map())
+    const old = renderConceptNote(b, b.concepts.get('old')!, NOW)
+    expect(old).toContain('trust: unverified ·')
+    expect(old).toContain('changed after it was verified: human:ana 2026-07-01T00:00:00Z.')
+    expect(renderConceptNote(b, b.concepts.get('new')!, NOW)).not.toContain('Not counted')
+    expect(search([b], { minTrust: 'human-reviewed' }, NOW).map(h => h.concept.id)).toEqual(['new'])
   })
 
   test('an Attested Computation names its parameters and the files it points at', async () => {

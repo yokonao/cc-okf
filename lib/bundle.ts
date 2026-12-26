@@ -1,6 +1,6 @@
 import { parseFrontmatter } from './frontmatter'
 import { basename, dirname, join, normalize, relativeTo } from './paths'
-import { type TrustTier, type Verification, trustTier, verifications } from './trust'
+import { type TrustTier, type Verification, currentEvents, trustTier, verifications } from './trust'
 
 export type FsKind = 'file' | 'dir' | 'other'
 
@@ -27,7 +27,10 @@ export type Concept = {
   /** OKF §5.4: absent means `stable`. */
   status: string
   staleAfter?: string
+  /** Every event, current or not. */
   verified: Verification[]
+  /** The events the trust tier counts. */
+  current: Verification[]
   trust: TrustTier
   generated?: { by: string; at?: string }
   runtime?: string
@@ -197,6 +200,7 @@ export function parseConcept(id: string, path: string, mtimeMs: number, text: st
   const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v : undefined)
   const type = str(data.type)
   const verified = verifications(data.verified)
+  const current = currentEvents(verified, data.generated)
   const generated = data.generated as Record<string, unknown> | undefined
   const generatedBy = generated != null && typeof generated === 'object' ? str(generated.by) : undefined
 
@@ -224,7 +228,8 @@ export function parseConcept(id: string, path: string, mtimeMs: number, text: st
     status: str(data.status) ?? 'stable',
     staleAfter: str(data.stale_after),
     verified,
-    trust: trustTier(verified),
+    current,
+    trust: trustTier(current),
     generated: generatedBy === undefined ? undefined : { by: generatedBy, at: str(generated?.at) },
     runtime: str(data.runtime),
     parameters: toParameters(data.parameters),
