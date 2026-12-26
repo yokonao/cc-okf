@@ -103,7 +103,8 @@ attester:
     SELECT 1
 `,
   'policies/recognition.md': '---\ntype: Policy\ntitle: Recognition policy\n---\nSee [revenue](/metrics/revenue.md).\n',
-  'tables/orders.md': '---\ntitle: Orders\n---\nNo type here.\n',
+  'tables/orders.md': '---\ntype: Table\ntitle: Orders\n---\nOne row per order.\n',
+  'README.md': '# Shop\n\nNo frontmatter, so not a concept.\n',
   'skills/run.md': '---\ntype: Skill\n---\nRun it.\n',
   'attesters/check.py': 'print("ok")\n',
 }

@@ -20,11 +20,11 @@ export type Concept = {
   id: string
   path: string
   mtimeMs: number
-  type?: string
+  type: string
   title: string
   description?: string
   tags: string[]
-  /** OKF §5.4: absent means `stable`. */
+  /** OKF §5.4: absent means `stable`; a value outside the vocabulary is kept as written. */
   status: string
   staleAfter?: string
   /** Every event, current or not. */
@@ -39,7 +39,6 @@ export type Concept = {
   pathFields: Record<string, string>
   /** Link targets as written: body links first, then path-valued frontmatter. */
   refs: string[]
-  problem?: string
 }
 
 export type ResolvedLink = { raw: string; rel?: string; exists: boolean }
@@ -49,6 +48,7 @@ export type Bundle = {
   root: string
   realRoot: string
   okfVersion?: string
+  /** OKF §3.2: the `.md` files with a `type`, reserved names aside. */
   concepts: Map<string, Concept>
   /** Every file's path within the bundle, concept or not. */
   files: Set<string>
@@ -64,7 +64,10 @@ export type Bundle = {
   isTruncated: boolean
 }
 
-export type ConceptCache = Map<string, Concept>
+/** What a `.md` file holds: a concept, or none, with the problem when its frontmatter is broken. */
+export type Parsed = { concept?: Concept; problem?: string }
+
+export type ConceptCache = Map<string, Parsed & { mtimeMs: number }>
 
 const SKIPPED_DIRS = new Set(['node_modules'])
 
@@ -161,12 +164,13 @@ export async function scanBundle(
     }
 
     const cached = cache.get(path)
-    const concept =
+    const parsed =
       cached !== undefined && cached.mtimeMs === mtimeMs
         ? cached
-        : parseConcept(rel.slice(0, -'.md'.length), path, mtimeMs, await fs.read(path))
-    cache.set(path, concept)
-    bundle.concepts.set(concept.id, concept)
+        : { mtimeMs, ...parseConcept(rel.slice(0, -'.md'.length), path, mtimeMs, await fs.read(path)) }
+    cache.set(path, parsed)
+    if (parsed.concept !== undefined) bundle.concepts.set(parsed.concept.id, parsed.concept)
+    if (parsed.problem !== undefined) skip(rel, parsed.problem)
   }
   await walk('', realRoot)
 
@@ -195,10 +199,13 @@ export async function scanBundle(
 
 const PATH_FIELDS = ['resource', 'computation', 'executor.resource', 'attester.resource'] as const
 
-export function parseConcept(id: string, path: string, mtimeMs: number, text: string): Concept {
+export function parseConcept(id: string, path: string, mtimeMs: number, text: string): Parsed {
   const { data, body, problem } = parseFrontmatter(text)
   const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v : undefined)
+  // A status or a stale_after of another type is unknown or malformed, not absent.
+  const raw = (v: unknown): string | undefined => (v == null ? undefined : str(String(v)))
   const type = str(data.type)
+  if (type === undefined) return { problem }
   const verified = verifications(data.verified)
   const current = currentEvents(verified, data.generated)
   const generated = data.generated as Record<string, unknown> | undefined
@@ -211,13 +218,12 @@ export function parseConcept(id: string, path: string, mtimeMs: number, text: st
     const value = owner != null && typeof owner === 'object' ? str(owner[tail ?? head]) : undefined
     if (value !== undefined) pathFields[field] = value
   }
-  const sources = Array.isArray(data.sources) ? data.sources : []
-  const sourceRefs = sources.flatMap(s => {
+  const sourceRefs = toList(data.sources).flatMap(s => {
     const resource = s != null && typeof s === 'object' ? str((s as Record<string, unknown>).resource) : undefined
     return resource === undefined ? [] : [resource]
   })
 
-  return {
+  const concept: Concept = {
     id,
     path,
     mtimeMs,
@@ -225,8 +231,8 @@ export function parseConcept(id: string, path: string, mtimeMs: number, text: st
     title: str(data.title) ?? basename(id),
     description: str(data.description),
     tags: toStrings(data.tags),
-    status: str(data.status) ?? 'stable',
-    staleAfter: str(data.stale_after),
+    status: raw(data.status) ?? 'stable',
+    staleAfter: raw(data.stale_after),
     verified,
     current,
     trust: trustTier(current),
@@ -235,8 +241,8 @@ export function parseConcept(id: string, path: string, mtimeMs: number, text: st
     parameters: toParameters(data.parameters),
     pathFields,
     refs: unique([...bodyLinks(body), ...sourceRefs, ...Object.values(pathFields)]),
-    problem: problem ?? (type === undefined ? 'frontmatter lacks the required `type`' : undefined),
   }
+  return { concept }
 }
 
 /** A path within the bundle for `target` as written in the concept `fromId`, or undefined when external. */
@@ -304,13 +310,18 @@ function toStrings(value: unknown): string[] {
 }
 
 function toParameters(value: unknown): Parameter[] {
-  if (!Array.isArray(value)) return []
-  return value.flatMap(item => {
+  return toList(value).flatMap(item => {
     if (item == null || typeof item !== 'object') return []
     const { name, type, required } = item as Record<string, unknown>
     if (typeof name !== 'string') return []
     return [{ name, type: typeof type === 'string' ? type : undefined, required: required === true }]
   })
+}
+
+/** OKF §11.2: one item stands for a list of one. */
+function toList(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value
+  return value == null ? [] : [value]
 }
 
 function unique(items: string[]): string[] {

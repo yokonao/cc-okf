@@ -39,11 +39,21 @@ export function trustRank(tier: TrustTier): number {
   return TRUST_TIERS.indexOf(tier)
 }
 
-/** OKF §5.5: stale once `now >= stale_after`. */
-export function isStale(staleAfter: string | undefined, now: number): boolean {
-  if (staleAfter === undefined) return false
-  const t = Date.parse(staleAfter)
-  return Number.isFinite(t) && now >= t
+export type Freshness = 'fresh' | 'stale' | 'malformed'
+
+/** OKF §5.5: stale once `now >= stale_after`; a value that does not parse is never fresh. */
+export function freshness(staleAfter: string | undefined, now: number): Freshness {
+  if (staleAfter === undefined) return 'fresh'
+  const t = parseTimestamp(staleAfter)
+  if (t === undefined) return 'malformed'
+  return now >= t ? 'stale' : 'fresh'
+}
+
+export const STATUSES: readonly string[] = ['draft', 'stable', 'deprecated']
+
+/** OKF §5.4: neither a deprecated concept nor one with an unknown status is current knowledge. */
+export function isCurrentStatus(status: string): boolean {
+  return status !== 'deprecated' && STATUSES.includes(status)
 }
 
 const TIMESTAMP = /^(\d{4}-\d{2}-\d{2})(T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2}))?$/

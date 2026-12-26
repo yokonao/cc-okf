@@ -11,7 +11,7 @@ const BLOCK = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/
 export function parseFrontmatter(text: string): Frontmatter {
   const src = text.replace(/^﻿/, '')
   const m = BLOCK.exec(src)
-  if (!m) return { data: {}, body: src, problem: 'no frontmatter block' }
+  if (!m) return { data: {}, body: src }
 
   const body = src.slice(m[0].length)
   let data: unknown
