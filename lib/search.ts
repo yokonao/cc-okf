@@ -1,5 +1,5 @@
 import type { Bundle, Concept } from './bundle'
-import { type TrustTier, isStale, trustRank } from './trust'
+import { type TrustTier, freshness, isCurrentStatus, trustRank } from './trust'
 
 export type SearchQuery = {
   query?: string
@@ -8,6 +8,7 @@ export type SearchQuery = {
   tags?: readonly string[]
   minTrust?: TrustTier
   includeStale?: boolean
+  /** Also covers concepts whose status is unknown. */
   includeDeprecated?: boolean
   limit?: number
 }
@@ -23,12 +24,12 @@ export function search(bundles: readonly Bundle[], q: SearchQuery, now: number):
   for (const bundle of bundles) {
     if (q.bundle !== undefined && bundle.name !== q.bundle) continue
     for (const concept of bundle.concepts.values()) {
-      if (q.type !== undefined && concept.type?.toLowerCase() !== q.type.toLowerCase()) continue
+      if (q.type !== undefined && concept.type.toLowerCase() !== q.type.toLowerCase()) continue
       const tags = concept.tags.map(t => t.toLowerCase())
       if (!wantTags.every(t => tags.includes(t))) continue
       if (q.minTrust !== undefined && trustRank(concept.trust) < trustRank(q.minTrust)) continue
-      if (q.includeStale === false && isStale(concept.staleAfter, now)) continue
-      if (q.includeDeprecated !== true && concept.status === 'deprecated') continue
+      if (q.includeStale === false && freshness(concept.staleAfter, now) !== 'fresh') continue
+      if (q.includeDeprecated !== true && !isCurrentStatus(concept.status)) continue
 
       const score = scoreConcept(concept, tags, terms)
       if (score !== undefined) hits.push({ bundle, concept, score })
@@ -49,7 +50,7 @@ function scoreConcept(concept: Concept, tags: readonly string[], terms: readonly
   const title = concept.title.toLowerCase()
   const id = concept.id.toLowerCase()
   const description = concept.description?.toLowerCase() ?? ''
-  const type = concept.type?.toLowerCase() ?? ''
+  const type = concept.type.toLowerCase()
   let score = 0
   for (const term of terms) {
     const s =

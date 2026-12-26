@@ -4,7 +4,7 @@ import { parseFrontmatter } from '../lib/frontmatter'
 import { normalize, relativeTo } from '../lib/paths'
 import { renderConceptNote, renderDirectory, renderToc, synthesizeIndex } from '../lib/render'
 import { search } from '../lib/search'
-import { currentEvents, isStale, parseTimestamp, trustTier, verifications } from '../lib/trust'
+import { currentEvents, freshness, parseTimestamp, trustTier, verifications } from '../lib/trust'
 import { NOW, memfs, shopTree } from './memfs'
 
 const ROOT = '/home/u/.claude/okf/shop'
@@ -28,7 +28,7 @@ describe('frontmatter', () => {
     expect((data.generated as { at: unknown }).at).toBe('2026-06-20T22:53:05Z')
   })
   test('missing, empty and broken blocks', () => {
-    expect(parseFrontmatter('# Title').problem).toBe('no frontmatter block')
+    expect(parseFrontmatter('# Title')).toEqual({ data: {}, body: '# Title' })
     expect(parseFrontmatter('---\n---\nbody')).toEqual({ data: {}, body: 'body' })
     expect(parseFrontmatter('---\na: [\n---\n').problem).toMatch(/not valid YAML/)
   })
@@ -62,15 +62,18 @@ describe('trust', () => {
       expect(parseTimestamp(bad)).toBeUndefined()
     }
   })
-  test('stale once now reaches stale_after', () => {
-    expect(isStale('2026-10-31T00:00:00Z', NOW)).toBe(true)
-    expect(isStale('2026-11-01T00:00:00Z', NOW)).toBe(false)
-    expect(isStale('not a date', NOW)).toBe(false)
+  test('stale once now reaches stale_after, and never fresh when it does not parse', () => {
+    expect(freshness(undefined, NOW)).toBe('fresh')
+    expect(freshness('2026-10-31T00:00:00Z', NOW)).toBe('stale')
+    expect(freshness('2026-10-31', NOW)).toBe('stale')
+    expect(freshness('2026-11-01', NOW)).toBe('fresh')
+    expect(freshness('2026-11-01T00:00:00', NOW)).toBe('malformed')
+    expect(freshness('not a date', NOW)).toBe('malformed')
   })
 })
 
 describe('scan', () => {
-  test('reserved files are not concepts, a missing type is flagged', async () => {
+  test('reserved files and files without a type are not concepts', async () => {
     const b = await shop()
     expect([...b.concepts.keys()].sort()).toEqual([
       'computations/revenue',
@@ -81,8 +84,20 @@ describe('scan', () => {
       'tables/orders',
     ])
     expect(b.okfVersion).toBe('0.2')
-    expect(b.concepts.get('tables/orders')?.problem).toMatch(/type/)
+    expect(b.files.has('README.md')).toBe(true)
+    expect(b.skipped).toEqual([])
     expect(b.concepts.get('metrics/legacy')?.trust).toBe('machine-confirmed')
+  })
+
+  test('broken frontmatter is reported as skipped, also from the cache', async () => {
+    const files = { ...shopTree(ROOT), [`${ROOT}/broken.md`]: '---\ntype: [\n---\n', [`${ROOT}/untyped.md`]: '---\ntitle: X\n---\n' }
+    const cache = new Map()
+    for (let i = 0; i < 2; i++) {
+      const b = await scanBundle(memfs({ files }), 'shop', ROOT, cache)
+      expect(b.concepts.size).toBe(6)
+      expect(b.skipped.map(s => s.rel)).toEqual(['broken.md'])
+      expect(b.skipped[0]!.reason).toMatch(/not valid YAML/)
+    }
   })
 
   test('links resolve from the concept, then from the bundle root; fences are skipped', async () => {
@@ -158,6 +173,24 @@ describe('search', () => {
     expect(search([b], { query: 'revenue', includeDeprecated: true }, NOW).map(h => h.concept.id)).toContain('metrics/legacy')
     expect(search([b], { query: 'revenue nope' }, NOW)).toEqual([])
   })
+  test('an unknown status is not current, a malformed stale_after is not fresh', async () => {
+    const files = {
+      [`${ROOT}/draft.md`]: '---\ntype: Note\nstatus: draft\n---\n',
+      [`${ROOT}/odd.md`]: '---\ntype: Note\nstatus: archived\n---\n',
+      [`${ROOT}/when.md`]: '---\ntype: Note\nstale_after: 2027\n---\n',
+    }
+    const b = await scanBundle(memfs({ files }), 'shop', ROOT, new Map())
+    const ids = (q: Parameters<typeof search>[1]) => search([b], q, NOW).map(h => h.concept.id)
+    expect(ids({})).toEqual(['draft', 'when'])
+    expect(ids({ includeDeprecated: true })).toEqual(['draft', 'odd', 'when'])
+    expect(ids({ includeStale: false })).toEqual(['draft'])
+    expect(renderConceptNote(b, b.concepts.get('odd')!, NOW)).toContain('Unknown status "archived"')
+    const when = renderConceptNote(b, b.concepts.get('when')!, NOW)
+    expect(when).toContain('Malformed stale_after "2027"')
+    expect(when).not.toContain('Fresh until')
+    expect(synthesizeIndex(b, '', NOW)).toContain('[Note · unverified · unknown status "archived"]')
+    expect(renderToc([b], new Map(), '/okf', 100_000, NOW)).toContain('1 malformed stale_after, 1 draft, 1 unknown status')
+  })
   test('filters by type, tags, trust and staleness', async () => {
     const b = await shop()
     expect(search([b], { type: 'metric' }, NOW).map(h => h.concept.id)).toEqual(['metrics/revenue'])
@@ -216,8 +249,17 @@ describe('render', () => {
   })
 
   test('parseConcept defaults', () => {
-    const c = parseConcept('a/b', '/r/a/b.md', 1, '---\ntype: X\n---\n')
+    const c = parseConcept('a/b', '/r/a/b.md', 1, '---\ntype: X\n---\n').concept
     expect(c).toMatchObject({ title: 'b', status: 'stable', trust: 'unverified', tags: [] })
+  })
+
+  test('a single source, parameter or tag counts as a list of one', () => {
+    const text = '---\ntype: X\ntags: a, b\nsources: { resource: /p.md }\nparameters: { name: year, type: integer }\n---\n'
+    expect(parseConcept('c', '/r/c.md', 1, text).concept).toMatchObject({
+      tags: ['a, b'],
+      refs: ['/p.md'],
+      parameters: [{ name: 'year', type: 'integer', required: false }],
+    })
   })
 })
 
