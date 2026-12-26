@@ -304,7 +304,7 @@ export function resolveLinks(bundle: Bundle, concept: Concept): ResolvedLink[] {
 }
 
 /** `target` as a path without its fragment and query, or undefined when external, empty or malformed. */
-function cleanTarget(target: string): string | undefined {
+export function cleanTarget(target: string): string | undefined {
   if (isExternal(target)) return undefined
   const clean = decodeTarget(target.split('#')[0]?.split('?')[0] ?? '')
   return clean === '' ? undefined : clean

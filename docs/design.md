@@ -37,7 +37,7 @@ cc-okf makes Open Knowledge Format (OKF) bundles behave in Claude Code the way s
 
 **Links resolve from the file that contains them.** A leading `/` means the bundle root (OKF §6). Path fields in bundles that declare v0.2 or earlier, or no version, fall back to the bundle root, since the v0.2 samples wrote them that way (§12.1).
 
-**Links out of a bundle are external.** Versions 0.3.0 to 0.5.0 resolved `../<name>/<rest>` into the sibling bundle `<name>`. OKF v0.3 forbids reading such a value from the local file system (§6), so that extension is gone. A concept can still name another bundle's concept in prose.
+**Links into sibling bundles are an extension.** A relative link leaving the bundle by one level, `../<name>/<rest>`, resolves into the bundle `<name>` in the same bundles directory, by the same rule as okf-view. OKF v0.3 calls such a value external and has consumers not read it from the local file system (§6), so this is a deliberate deviation. It stays because the spec defines no other way to link across bundles, and because it only reaches bundles that are loaded anyway. It is kept to `lib/sibling.ts` and two callers so it can go once OKF defines such links. Trust does not travel along these links: the target's note carries its own tier.
 
 **Links to files outside the bundle are followed.** OKF §3.2 says not to follow symbolic links out of the bundle root, and cc-okf follows that for directories. It still reads a file linked in from elsewhere, because dotfile managers install bundles as one link per file.
 
